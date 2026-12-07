@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>个人中心 - 数学题目管理系统</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="auth.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- 导航栏 -->
+        <nav class="nav" role="navigation" aria-label="主导航">
+            <div class="nav-links">
+                <a href="upload.html">上传题目</a>
+                <a href="list.html">题目列表</a>
+                <a href="profile.html">个人中心</a>
+            </div>
+            <div class="nav-user" id="navUser"></div>
+        </nav>
+
+        <h1>个人中心</h1>
+
+        <!-- 个人信息展示区 -->
+        <div class="auth-card">
+            <h2>个人信息</h2>
+            <div class="profile-info" id="profileInfo">
+                <p>加载中…</p>
+            </div>
+        </div>
+
+        <!-- 修改密码表单 -->
+        <div class="auth-card" style="margin-top: 24px;">
+            <h2>修改密码</h2>
+            <form id="passwordForm">
+                <div class="form-group">
+                    <label for="oldPassword">旧密码</label>
+                    <input type="password" id="oldPassword" name="old_password"
+                           class="auth-input" autocomplete="current-password"
+                           placeholder="请输入旧密码…" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="newPassword">新密码</label>
+                    <input type="password" id="newPassword" name="new_password"
+                           class="auth-input" autocomplete="new-password"
+                           placeholder="请输入新密码…" required>
+                    <div class="field-error" id="newPasswordError"></div>
+                </div>
+
+                <!-- 错误消息容器 -->
+                <div class="message message-error" id="errorMsg" aria-live="polite"></div>
+                <!-- 成功消息容器 -->
+                <div class="message message-success" id="successMsg" aria-live="polite"></div>
+
+                <button type="submit" class="btn btn-primary" id="passwordBtn" style="width:100%;">修改密码</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // 认证守卫：未登录时重定向到登录页
+        requireAuth();
+
+        // 渲染导航栏
+        renderNav();
+
+        // 渲染加载失败时的错误提示，避免使用 innerHTML
+        function showProfileError(message) {
+            var profileEl = document.getElementById('profileInfo');
+            profileEl.textContent = '';
+            var p = document.createElement('p');
+            p.style.color = 'var(--red)';
+            p.textContent = message;
+            profileEl.appendChild(p);
+        }
+
+        // 页面加载时获取个人信息
+        (async function loadProfile() {
+            try {
+                var response = await authFetch('/api/user/profile');
+                if (!response || !response.ok) {
+                    var errData = await response.json().catch(function() { return {}; });
+                    showProfileError(errData.message || '获取个人信息失败');
+                    return;
+                }
+                var data = await response.json();
+                if (data.success && data.data) {
+                    var info = data.data;
+                    var profileEl = document.getElementById('profileInfo');
+                    profileEl.textContent = '';
+                    var fields = [
+                        ['用户名：', info.username],
+                        ['邮箱：', info.email],
+                        ['注册时间：', info.created_at]
+                    ];
+                    fields.forEach(function(f) {
+                        var p = document.createElement('p');
+                        var strong = document.createElement('strong');
+                        strong.textContent = f[0];
+                        p.appendChild(strong);
+                        p.appendChild(document.createTextNode(f[1] || ''));
+                        profileEl.appendChild(p);
+                    });
+                } else {
+                    showProfileError(data.message || '获取个人信息失败');
+                }
+            } catch (err) {
+                showProfileError('网络错误，请检查连接后重试');
+            }
+        })();
+
+        // 清除字段级错误：用户修改输入时自动清除
+        document.getElementById('newPassword').addEventListener('input', function() {
+            document.getElementById('newPasswordError').textContent = '';
+        });
+
+        // 修改密码表单提交逻辑
+        document.getElementById('passwordForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            var errorMsg = document.getElementById('errorMsg');
+            var successMsg = document.getElementById('successMsg');
+            var passwordBtn = document.getElementById('passwordBtn');
+            var oldPassword = document.getElementById('oldPassword').value;
+            var newPassword = document.getElementById('newPassword').value;
+
+            // 隐藏之前的消息
+            errorMsg.textContent = '';
+            errorMsg.classList.remove('show');
+            successMsg.textContent = '';
+            successMsg.classList.remove('show');
+
+            // 清除字段级错误
+            document.getElementById('newPasswordError').textContent = '';
+
+            // 客户端验证：新密码长度 ≥6 字符
+            var passwordResult = validatePassword(newPassword);
+            if (!passwordResult.valid) {
+                document.getElementById('newPasswordError').textContent = '新密码长度不能少于 6 个字符';
+                return;
+            }
+
+            // 禁用按钮并显示加载状态
+            passwordBtn.disabled = true;
+            passwordBtn.textContent = '修改中…';
+
+            try {
+                var response = await authFetch('/api/user/password', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
+                });
+
+                var data = await response.json();
+
+                if (data.success) {
+                    // 修改成功：显示提示并清空输入框
+                    successMsg.textContent = '密码修改成功';
+                    successMsg.classList.add('show');
+                    document.getElementById('oldPassword').value = '';
+                    document.getElementById('newPassword').value = '';
+                } else {
+                    // 修改失败：显示错误信息
+                    errorMsg.textContent = data.message || '密码修改失败，请重试';
+                    errorMsg.classList.add('show');
+                }
+            } catch (err) {
+                errorMsg.textContent = '网络错误，请检查连接后重试';
+                errorMsg.classList.add('show');
+            } finally {
+                passwordBtn.disabled = false;
+                passwordBtn.textContent = '修改密码';
+            }
+        });
+    </script>
+</body>
+</html>

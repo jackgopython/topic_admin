@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目列表</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="auth.js"></script>
+    <!-- MathJax 3 配置：支持 TeX 输入，SVG 输出 -->
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
+            svg: { fontCache: 'global' }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- 导航栏 -->
+        <nav class="nav" role="navigation" aria-label="主导航">
+            <div class="nav-links">
+                <a href="upload.html">上传题目</a>
+                <a href="list.html">题目列表</a>
+                <a href="profile.html">个人中心</a>
+            </div>
+            <div class="nav-user" id="navUser"></div>
+        </nav>
+
+        <h1>题目列表</h1>
+
+        <!-- 筛选栏 -->
+        <div class="filters">
+            <label for="gradeFilter">年级：</label>
+            <select id="gradeFilter">
+                <option value="">全部</option>
+                <option value="1">一年级</option>
+                <option value="2">二年级</option>
+                <option value="3">三年级</option>
+                <option value="4">四年级</option>
+                <option value="5">五年级</option>
+                <option value="6">六年级</option>
+                <option value="7">七年级</option>
+                <option value="8">八年级</option>
+                <option value="9">九年级</option>
+            </select>
+
+            <label for="rightFilter">状态：</label>
+            <select id="rightFilter">
+                <option value="0" selected>未做对</option>
+                <option value="1">已做对</option>
+                <option value="">全部</option>
+            </select>
+
+            <label for="tagFilter">知识点：</label>
+            <select id="tagFilter" class="tag-filter-select">
+                <option value="">全部</option>
+            </select>
+
+            <label for="keywordFilter">搜索：</label>
+            <input type="text" id="keywordFilter" class="keyword-filter-input" name="keyword"
+                   placeholder="输入题目关键词…" autocomplete="off"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();loadProblems();}">
+
+            <label for="pageSizeSelect">每页：</label>
+            <select id="pageSizeSelect" name="page_size" onchange="changePageSize(this.value)">
+                <option value="10" selected>10 条</option>
+                <option value="20">20 条</option>
+                <option value="50">50 条</option>
+                <option value="100">100 条</option>
+            </select>
+
+            <button class="btn btn-primary" onclick="loadProblems()">筛选</button>
+            <button class="btn btn-secondary" onclick="toggleAnswers()" id="toggleAnswerBtn">显示答案</button>
+            <button class="btn btn-correct" onclick="markAllRight()" id="markAllRightBtn">全部标记做对</button>
+            <button class="btn btn-pdf" onclick="exportPDF()">📄 另存为PDF</button>
+        </div>
+
+        <!-- 薄弱知识点统计区域 -->
+        <div class="weak-stats" id="weakStatsSection" style="display:none;">
+            <h2>薄弱知识点</h2>
+            <div id="weakStatsContent"></div>
+        </div>
+
+        <!-- 消息提示区域 -->
+        <div class="message message-error" id="errorMsg" aria-live="polite"></div>
+        <div class="message message-success" id="successMsg" aria-live="polite"></div>
+
+        <!-- 批量改状态操作区 -->
+        <div class="batch-ops">
+            <label for="batchIds">批量改状态：</label>
+            <input type="text" id="batchIds" class="batch-ids-input" name="batchIds"
+                   placeholder="输入题目 ID，用逗号或空格分隔，如 12,15 20…" autocomplete="off"
+                   aria-label="批量操作的题目 ID 列表">
+            <button class="btn btn-correct" onclick="batchMark(1)">批量标记做对</button>
+            <button class="btn btn-incorrect" onclick="batchMark(0)">批量标记做错</button>
+        </div>
+
+        <!-- 题目列表容器（动态渲染） -->
+        <div id="problemListContainer">
+            <div class="loading" id="loadingState">加载中…</div>
+        </div>
+
+        <!-- 分页控件（动态渲染） -->
+        <div id="paginationContainer" class="pagination" aria-label="分页导航"></div>
+    </div>
+
+    <!-- 自定义确认弹窗 -->
+    <div class="confirm-overlay" id="confirmOverlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="confirm-dialog">
+            <div class="confirm-icon" id="confirmIcon">⚠️</div>
+            <div class="confirm-title" id="confirmTitle">确认操作</div>
+            <div class="confirm-message" id="confirmMessage"></div>
+            <div class="confirm-buttons">
+                <button class="btn btn-secondary" id="confirmNo">取消</button>
+                <button class="btn" id="confirmYes">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 认证守卫：未登录时重定向到登录页
+        requireAuth();
+        // 渲染导航栏用户状态
+        renderNav();
+
+        // ===== 自定义确认弹窗 =====
+        function showConfirm({ title, message, icon, confirmText, confirmClass, onConfirm }) {
+            var overlay = document.getElementById('confirmOverlay');
+            document.getElementById('confirmIcon').textContent = icon || '⚠️';
+            document.getElementById('confirmTitle').textContent = title || '确认操作';
+            document.getElementById('confirmMessage').textContent = message || '';
+            var yesBtn = document.getElementById('confirmYes');
+            yesBtn.textContent = confirmText || '确认';
+            yesBtn.className = 'btn ' + (confirmClass || 'btn-primary');
+            overlay.classList.add('show');
+
+            // 清理旧事件
+            var newYes = yesBtn.cloneNode(true);
+            yesBtn.parentNode.replaceChild(newYes, yesBtn);
+            var noBtn = document.getElementById('confirmNo');
+            var newNo = noBtn.cloneNode(true);
+            noBtn.parentNode.replaceChild(newNo, noBtn);
+
+            function close() { overlay.classList.remove('show'); }
+            newNo.onclick = close;
+            overlay.onclick = function(e) { if (e.target === overlay) close(); };
+            newYes.onclick = function() { close(); if (onConfirm) onConfirm(); };
+
+            // ESC 关闭
+            function onKey(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); } }
+            document.addEventListener('keydown', onKey);
+        }
+
+        // ===== 页面加载时默认请求未做对的题目 =====
+        window.onload = function () {
+            loadTagFilter();
+            loadWeakStats();
+            loadProblems();
+        };
+
+        // ===== 标签相关数据 =====
+        let allTags = [];
+
+        // ===== 分页状态 =====
+        let currentPage = 1;       // 当前页码
+        let pageSize = 10;         // 每页条数，可由每页数量下拉框调整（与后端默认值保持一致）
+
+        // 每页数量切换：更新每页条数并回到第 1 页重新加载
+        function changePageSize(value) {
+            var size = parseInt(value, 10);
+            if (isNaN(size) || size <= 0) size = 10;
+            pageSize = size;
+            loadProblems(1);
+        }
+
+        // 加载标签筛选下拉列表
+        async function loadTagFilter() {
+            try {
+                var response = await authFetch('/api/tags');
+                var data = await response.json();
+                if (data.success && data.data) {
+                    allTags = data.data;
+                    var select = document.getElementById('tagFilter');
+                    data.data.forEach(function(tag) {
+                        var opt = document.createElement('option');
+                        opt.value = tag.id;
+                        opt.textContent = tag.name;
+                        select.appendChild(opt);
+                    });
+                }
+            } catch (err) {
+                console.error('加载标签列表失败:', err);
+            }
+        }
+
+        // 加载薄弱知识点统计
+        async function loadWeakStats() {
+            try {
+                var grade = document.getElementById('gradeFilter').value;
+                var url = '/api/tags/stats' + (grade ? '?s=' + grade : '');
+                var response = await authFetch(url);
+                var data = await response.json();
+                if (data.success && data.data && data.data.length > 0) {
+                    renderWeakStats(data.data);
+                    document.getElementById('weakStatsSection').style.display = '';
+                } else {
+                    document.getElementById('weakStatsSection').style.display = 'none';
+                }
+            } catch (err) {
+                console.error('加载统计数据失败:', err);
+            }
+        }
+
+        // 渲染薄弱知识点统计
+        function renderWeakStats(stats) {
+            var container = document.getElementById('weakStatsContent');
+            container.innerHTML = '';
+            stats.forEach(function(s) {
+                if (s.total === 0) return;
+                var rate = Math.round((s.correct / s.total) * 100);
+                var barClass = rate >= 70 ? 'good' : (rate >= 40 ? 'medium' : 'weak');
+
+                var div = document.createElement('div');
+                div.className = 'stat-item';
+                div.onclick = function() { filterByTag(s.id); };
+
+                var nameSpan = document.createElement('span');
+                nameSpan.className = 'stat-name';
+                nameSpan.textContent = s.name;
+
+                var barContainer = document.createElement('div');
+                barContainer.className = 'stat-bar-container';
+                var bar = document.createElement('div');
+                bar.className = 'stat-bar ' + barClass;
+                bar.style.width = rate + '%';
+                barContainer.appendChild(bar);
+
+                var numbers = document.createElement('span');
+                numbers.className = 'stat-numbers';
+                numbers.textContent = s.correct + '/' + s.total + ' (' + rate + '%)';
+
+                div.appendChild(nameSpan);
+                div.appendChild(barContainer);
+                div.appendChild(numbers);
+                container.appendChild(div);
+            });
+        }
+
+        // 按标签筛选
+        function filterByTag(tagId) {
+            document.getElementById('tagFilter').value = tagId;
+            loadProblems();
+        }
+
+        /**
+         * 根据筛选条件加载题目列表
+         * 默认请求 GET /api/problems?r=0（未做对的题目）
+         * @param {number} [page] - 目标页码，缺省时回到第 1 页（筛选条件变化时使用）
+         */
+        async function loadProblems(page) {
+            // 筛选按钮不传 page，视为条件变化，重置到第 1 页
+            currentPage = (typeof page === 'number' && page > 0) ? page : 1;
+
+            const grade = document.getElementById('gradeFilter').value;
+            const right = document.getElementById('rightFilter').value;
+            const tag = document.getElementById('tagFilter').value;
+            const keyword = document.getElementById('keywordFilter').value.trim();
+
+            // 构建查询参数
+            const params = new URLSearchParams();
+            if (grade !== '') params.append('s', grade);
+            if (right !== '') params.append('r', right);
+            if (tag !== '') params.append('tag', tag);
+            if (keyword !== '') params.append('q', keyword);
+            params.append('page', currentPage);
+            params.append('page_size', pageSize);
+
+            const url = '/api/problems?' + params.toString();
+
+            // 显示加载状态
+            const container = document.getElementById('problemListContainer');
+            container.innerHTML = '<div class="loading" id="loadingState">加载中…</div>';
+            document.getElementById('paginationContainer').innerHTML = '';
+            hideMessages();
+
+            try {
+                const response = await authFetch(url);
+                if (!response.ok) {
+                    throw new Error('请求失败：' + response.status);
+                }
+                const data = await response.json();
+                // 后端返回 {success, message, data: {items, total, page, page_size}}
+                const paged = data.data || {};
+                // 以后端实际返回的 page_size 为准（可能被后端上限截断），保证序号偏移与分页一致
+                if (paged.page_size && paged.page_size > 0) pageSize = paged.page_size;
+                renderProblems(paged.items || []);
+                renderPagination(paged.total || 0, paged.page || 1, paged.page_size || pageSize);
+            } catch (err) {
+                container.innerHTML = '';
+                showError('加载题目失败：' + err.message);
+            }
+        }
+
+        /**
+         * 渲染分页控件
+         * @param {number} total - 总条数
+         * @param {number} page - 当前页码
+         * @param {number} size - 每页条数
+         */
+        function renderPagination(total, page, size) {
+            const container = document.getElementById('paginationContainer');
+            container.innerHTML = '';
+
+            const totalPages = Math.max(1, Math.ceil(total / size));
+            if (total === 0) return;
+
+            // 上一页
+            const prev = document.createElement('button');
+            prev.className = 'btn btn-secondary page-btn';
+            prev.textContent = '上一页';
+            prev.disabled = page <= 1;
+            prev.onclick = function () { loadProblems(page - 1); };
+            container.appendChild(prev);
+
+            // 页码信息
+            const info = document.createElement('span');
+            info.className = 'page-info';
+            info.textContent = '第 ' + page + ' / ' + totalPages + ' 页（共 ' + total + ' 题）';
+            container.appendChild(info);
+
+            // 下一页
+            const next = document.createElement('button');
+            next.className = 'btn btn-secondary page-btn';
+            next.textContent = '下一页';
+            next.disabled = page >= totalPages;
+            next.onclick = function () { loadProblems(page + 1); };
+            container.appendChild(next);
+        }
+
+        /**
+         * 渲染题目列表
+         * @param {Array} problems - 题目数组
+         */
+        function renderProblems(problems) {
+            const container = document.getElementById('problemListContainer');
+
+            // 空状态提示
+            if (!problems || problems.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">📭</div>
+                        <div>暂无题目</div>
+                    </div>`;
+                return;
+            }
+
+            // 构建题目列表 HTML
+            const ul = document.createElement('ul');
+            ul.className = 'problem-list';
+
+            // 序号基于当前页偏移，保证跨页连续
+            const offset = (currentPage - 1) * pageSize;
+            problems.forEach(function (problem, index) {
+                const li = createProblemItem(problem, offset + index + 1);
+                ul.appendChild(li);
+            });
+
+            container.innerHTML = '';
+            container.appendChild(ul);
+
+            // 触发 MathJax 渲染数学公式
+            if (window.MathJax) MathJax.typesetPromise([container]);
+        }
+
+        /**
+         * 创建单条题目列表项
+         * @param {Object} problem - 题目对象
+         * @param {number} index - 序号
+         * @returns {HTMLElement} 列表项元素
+         */
+        function createProblemItem(problem, index) {
+            const li = document.createElement('li');
+            li.className = 'problem-item';
+            li.dataset.id = problem.id;
+
+            // 年级名称映射
+            const gradeNames = ['', '一年级', '二年级', '三年级', '四年级', '五年级', '六年级', '七年级', '八年级', '九年级'];
+            const gradeName = gradeNames[problem.several] || (problem.several + '年级');
+
+            // 正确状态徽章
+            const statusBadge = problem.right === 1
+                ? `<span class="badge badge-correct" id="status-${problem.id}">已做对</span>`
+                : `<span class="badge badge-incorrect" id="status-${problem.id}">未做对</span>`;
+
+            // 根据 right 值显示不同的标记按钮
+            const markBtn = problem.right === 0
+                ? `<button class="btn-correct" id="markBtn-${problem.id}" onclick="markRight(${problem.id}, 1, this)">标记为已做对</button>`
+                : `<button class="btn-incorrect" id="markBtn-${problem.id}" onclick="markRight(${problem.id}, 0, this)">标记为未做对</button>`;
+
+            // 渲染标签徽章
+            let tagBadges = '';
+            if (problem.tags && problem.tags.length > 0) {
+                problem.tags.forEach(function(tag) {
+                    // 标签是全站共享的，名称可能来自其他用户，必须转义
+                    tagBadges += '<span class="tag-badge" onclick="filterByTag(' + Number(tag.id) + ')">' + escapeHTML(tag.name) + '</span>';
+                });
+            }
+
+            // 答案内容（默认隐藏）
+            const answerText = problem.answer || '';
+            const answerDisplay = answerText
+                ? `<div class="problem-answer" id="answer-${problem.id}" style="display:none;"><span class="answer-label">答案：</span>${answerText}</div>`
+                : `<div class="problem-answer problem-answer-empty" id="answer-${problem.id}" style="display:none;"><span class="answer-label">答案：</span><span class="answer-empty-text">暂无答案</span></div>`;
+
+            li.innerHTML = `
+                <div class="problem-index">${index}</div><span class="print-id">(${problem.id})</span>
+                <div class="problem-content">
+                    <div class="problem-meta">
+                        <span class="badge badge-grade">${gradeName}</span>
+                        ${statusBadge}
+                        <span>ID: ${problem.id}</span>
+                        ${tagBadges}
+                    </div>
+                    <div class="problem-body" id="body-${problem.id}">${problem.exercise_problems || ''}</div>
+                    <textarea class="problem-edit-area" id="edit-${problem.id}" style="display:none" data-original="${escapeHTML(problem.exercise_problems)}">${escapeHTML(problem.exercise_problems)}</textarea>
+                    ${answerDisplay}
+                </div>
+                <div class="problem-actions">
+                    <button class="btn-edit" id="editBtn-${problem.id}" onclick="toggleEdit(${problem.id})">编辑</button>
+                    <button class="btn-edit btn-answer" id="answerBtn-${problem.id}" onclick="toggleSingleAnswer(${problem.id})">显示答案</button>
+                    <button class="btn-edit" id="editAnswerBtn-${problem.id}" onclick="editAnswer(${problem.id})">录入答案</button>
+                    <button class="btn-edit" onclick="editProblemTags(${problem.id})">编辑标签</button>
+                    ${markBtn}
+                    <button class="btn-delete" onclick="deleteProblem(${problem.id}, this)">删除</button>
+                </div>`;
+
+            // 存储答案到按钮的 data 属性
+            var editAnswerBtn = li.querySelector('#editAnswerBtn-' + problem.id);
+            if (editAnswerBtn) {
+                editAnswerBtn.dataset.answer = answerText || '';
+            }
+
+            return li;
+        }
+
+        /**
+         * 切换单题答案显示/隐藏
+         * @param {number} problemId - 题目 ID
+         */
+        function toggleSingleAnswer(problemId) {
+            var answerEl = document.getElementById('answer-' + problemId);
+            var btn = document.getElementById('answerBtn-' + problemId);
+            if (!answerEl || !btn) return;
+            
+            if (answerEl.style.display === 'none') {
+                answerEl.style.display = 'block';
+                btn.textContent = '隐藏答案';
+                btn.classList.add('btn-answer-active');
+                // 重新渲染 MathJax
+                if (window.MathJax) {
+                    MathJax.typesetPromise([answerEl]);
+                }
+            } else {
+                answerEl.style.display = 'none';
+                btn.textContent = '显示答案';
+                btn.classList.remove('btn-answer-active');
+            }
+        }
+
+        /**
+         * 标记题目正确状态
+         * PUT /api/problems/{id}/right，成功后仅更新该题的显示状态，刷新后才会因筛选条件消失
+         * @param {number} id - 题目 ID
+         * @param {number} rightValue - 目标状态（0 或 1）
+         * @param {HTMLElement} btn - 触发按钮元素
+         */
+        async function markRight(id, rightValue, btn) {
+            var msg = rightValue === 1
+                ? '确定将此题标记为已做对吗？'
+                : '确定将此题标记为未做对吗？';
+            showConfirm({
+                title: rightValue === 1 ? '标记为已做对' : '标记为未做对',
+                message: msg,
+                icon: rightValue === 1 ? '✅' : '↩️',
+                confirmText: '确认标记',
+                confirmClass: rightValue === 1 ? 'btn-primary' : 'btn-warning',
+                onConfirm: async function() {
+                    btn.disabled = true;
+                    const originalText = btn.textContent;
+                    btn.textContent = '处理中…';
+
+                    try {
+                        const response = await authFetch('/api/problems/' + id + '/right', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ right: rightValue })
+                        });
+
+                        if (!response.ok) {
+                            throw new Error('请求失败：' + response.status);
+                        }
+
+                        const data = await response.json();
+                        if (data.success) {
+                            // 仅更新显示状态，不从列表移除（刷新后才按筛选条件消失）
+                            updateProblemStatus(id, rightValue);
+                            showSuccess(rightValue === 1 ? '已标记为做对' : '已标记为未做对');
+                        } else {
+                            throw new Error(data.message || '操作失败');
+                        }
+                    } catch (err) {
+                        showError('操作失败：' + err.message);
+                        btn.disabled = false;
+                        btn.textContent = originalText;
+                    }
+                }
+            });
+        }
+
+        /**
+         * 更新单题的做对/做错显示状态（徽章 + 标记按钮），不移除列表项
+         * @param {number} id - 题目 ID
+         * @param {number} rightValue - 新状态（0 或 1）
+         */
+        function updateProblemStatus(id, rightValue) {
+            var badge = document.getElementById('status-' + id);
+            if (badge) {
+                if (rightValue === 1) {
+                    badge.textContent = '已做对';
+                    badge.className = 'badge badge-correct';
+                } else {
+                    badge.textContent = '未做对';
+                    badge.className = 'badge badge-incorrect';
+                }
+            }
+
+            var markBtn = document.getElementById('markBtn-' + id);
+            if (markBtn) {
+                markBtn.disabled = false;
+                if (rightValue === 1) {
+                    // 已做对 → 按钮变为“标记为未做对”
+                    markBtn.className = 'btn-incorrect';
+                    markBtn.textContent = '标记为未做对';
+                    markBtn.setAttribute('onclick', 'markRight(' + id + ', 0, this)');
+                } else {
+                    markBtn.className = 'btn-correct';
+                    markBtn.textContent = '标记为已做对';
+                    markBtn.setAttribute('onclick', 'markRight(' + id + ', 1, this)');
+                }
+            }
+        }
+
+        /**
+         * 批量标记题目做对/做错状态
+         * PUT /api/problems/batch/right，成功后更新当前页可见题目的显示状态
+         * @param {number} rightValue - 目标状态（0 或 1）
+         */
+        async function batchMark(rightValue) {
+            var input = document.getElementById('batchIds');
+            var raw = input.value.trim();
+            if (!raw) {
+                showError('请先输入题目 ID');
+                return;
+            }
+
+            // 按逗号、空格、换行、顿号等分隔，解析出去重后的正整数 ID
+            var ids = [];
+            var seen = {};
+            raw.split(/[\s,，、]+/).forEach(function (part) {
+                var n = parseInt(part, 10);
+                if (!isNaN(n) && n > 0 && !seen[n]) {
+                    seen[n] = true;
+                    ids.push(n);
+                }
+            });
+
+            if (ids.length === 0) {
+                showError('未解析到有效的题目 ID');
+                return;
+            }
+
+            showConfirm({
+                title: rightValue === 1 ? '批量标记做对' : '批量标记做错',
+                message: '确定将 ' + ids.length + ' 道题目标记为' + (rightValue === 1 ? '已做对' : '未做对') + '吗？',
+                icon: rightValue === 1 ? '✅' : '↩️',
+                confirmText: '确认批量标记',
+                confirmClass: rightValue === 1 ? 'btn-primary' : 'btn-warning',
+                onConfirm: async function () {
+                    try {
+                        var response = await authFetch('/api/problems/batch/right', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ ids: ids, right: rightValue })
+                        });
+                        if (!response.ok) {
+                            throw new Error('请求失败：' + response.status);
+                        }
+                        var data = await response.json();
+                        // success=false 且无 invalid_ids 视为真正的错误（如参数解析失败）
+                        var invalid = (data.data && data.data.invalid_ids) || [];
+                        if (!data.success && invalid.length === 0) {
+                            throw new Error(data.message || '批量操作失败');
+                        }
+
+                        // 仅更新成功生效的题目显示状态（排除无效 ID）
+                        var invalidSet = {};
+                        invalid.forEach(function (id) { invalidSet[id] = true; });
+                        ids.forEach(function (id) {
+                            if (!invalidSet[id] && document.getElementById('status-' + id)) {
+                                updateProblemStatus(id, rightValue);
+                            }
+                        });
+                        input.value = '';
+
+                        // 有无效 ID 时用错误样式醒目提示，否则提示成功
+                        if (invalid.length > 0) {
+                            showError(data.message);
+                        } else {
+                            showSuccess(data.message || ('已更新 ' + ids.length + ' 道题目'));
+                        }
+                    } catch (err) {
+                        showError('批量操作失败：' + err.message);
+                    }
+                }
+            });
+        }
+
+        /**
+         * 将当前列表中所有未做对的题目一次性标记为做对
+         * 复用 PUT /api/problems/batch/right，只提交当前页可见的 right===0 题目
+         */
+        async function markAllRight() {
+            // 收集当前页所有仍显示“未做对”的题目 ID（依据徽章状态判断，避免误改已做对的）
+            var ids = [];
+            document.querySelectorAll('.problem-item').forEach(function (li) {
+                var id = parseInt(li.dataset.id, 10);
+                if (isNaN(id)) return;
+                var badge = document.getElementById('status-' + id);
+                if (badge && badge.classList.contains('badge-incorrect')) {
+                    ids.push(id);
+                }
+            });
+
+            if (ids.length === 0) {
+                showError('当前列表没有未做对的题目');
+                return;
+            }
+
+            showConfirm({
+                title: '全部标记做对',
+                message: '确定将当前列表中的 ' + ids.length + ' 道未做对题目全部标记为已做对吗？',
+                icon: '✅',
+                confirmText: '确认全部标记',
+                confirmClass: 'btn-primary',
+                onConfirm: async function () {
+                    var btn = document.getElementById('markAllRightBtn');
+                    var originalText = btn ? btn.textContent : '';
+                    if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
+                    try {
+                        var response = await authFetch('/api/problems/batch/right', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ ids: ids, right: 1 })
+                        });
+                        if (!response.ok) {
+                            throw new Error('请求失败：' + response.status);
+                        }
+                        var data = await response.json();
+                        var invalid = (data.data && data.data.invalid_ids) || [];
+                        if (!data.success && invalid.length === 0) {
+                            throw new Error(data.message || '批量操作失败');
+                        }
+
+                        // 仅更新成功生效的题目显示状态（排除无效 ID）
+                        var invalidSet = {};
+                        invalid.forEach(function (id) { invalidSet[id] = true; });
+                        ids.forEach(function (id) {
+                            if (!invalidSet[id] && document.getElementById('status-' + id)) {
+                                updateProblemStatus(id, 1);
+                            }
+                        });
+
+                        if (invalid.length > 0) {
+                            showError(data.message);
+                        } else {
+                            showSuccess(data.message || ('已将 ' + ids.length + ' 道题目标记为做对'));
+                        }
+                    } catch (err) {
+                        showError('批量操作失败：' + err.message);
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = originalText; }
+                    }
+                }
+            });
+        }
+
+        /**
+         * 切换编辑模式
+         * @param {number} id - 题目 ID
+         */
+        function toggleEdit(id) {
+            const body = document.getElementById('body-' + id);
+            const textarea = document.getElementById('edit-' + id);
+            const btn = document.getElementById('editBtn-' + id);
+
+            if (textarea.style.display === 'none') {
+                // 进入编辑模式，用原始文本填充 textarea
+                textarea.value = textarea.dataset.original || body.innerText;
+                textarea.style.display = 'block';
+                body.style.display = 'none';
+                btn.textContent = '保存';
+                btn.onclick = function () { saveEdit(id); };
+            } else {
+                // 取消编辑，恢复显示
+                textarea.style.display = 'none';
+                body.style.display = '';
+                btn.textContent = '编辑';
+                btn.onclick = function () { toggleEdit(id); };
+            }
+        }
+
+        /**
+         * 保存编辑内容
+         * PUT /api/problems/{id}
+         * @param {number} id - 题目 ID
+         */
+        async function saveEdit(id) {
+            const textarea = document.getElementById('edit-' + id);
+            const body = document.getElementById('body-' + id);
+            const btn = document.getElementById('editBtn-' + id);
+            const newText = textarea.value.trim();
+
+            if (!newText) {
+                showError('题目内容不能为空');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = '保存中…';
+
+            try {
+                const response = await authFetch('/api/problems/' + id, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ exercise_problems: newText })
+                });
+
+                if (!response.ok) throw new Error('请求失败：' + response.status);
+
+                const data = await response.json();
+                if (!data.success) throw new Error(data.message || '保存失败');
+
+                // 更新显示内容，退出编辑模式
+                body.innerHTML = newText;
+                textarea.dataset.original = newText;
+                textarea.style.display = 'none';
+                body.style.display = '';
+                btn.textContent = '编辑';
+                btn.disabled = false;
+                btn.onclick = function () { toggleEdit(id); };
+
+                // 重新触发 MathJax 渲染：先清除旧渲染再重排
+                if (window.MathJax) {
+                    MathJax.typesetClear([body]);
+                    MathJax.typesetPromise([body]);
+                }
+                showSuccess('保存成功');
+            } catch (err) {
+                showError('保存失败：' + err.message);
+                btn.disabled = false;
+                btn.textContent = '保存';
+            }
+        }
+
+        /**
+         * 删除题目
+         * DELETE /api/problems/{id}，成功后从列表移除
+         * @param {number} id - 题目 ID
+         * @param {HTMLElement} btn - 触发按钮元素
+         */
+        async function deleteProblem(id, btn) {
+            showConfirm({
+                title: '删除题目',
+                message: '确定要删除这道题目吗？删除后无法恢复。',
+                icon: '🗑️',
+                confirmText: '删除',
+                confirmClass: 'btn-danger',
+                onConfirm: async function() {
+                    btn.disabled = true;
+                    const originalText = btn.textContent;
+                    btn.textContent = '删除中…';
+
+                    try {
+                        const response = await authFetch('/api/problems/' + id, {
+                            method: 'DELETE'
+                        });
+
+                        if (!response.ok) {
+                            throw new Error('请求失败：' + response.status);
+                        }
+
+                        const data = await response.json();
+                        if (data.success) {
+                            removeProblemItem(id);
+                            showSuccess('题目已删除');
+                        } else {
+                            throw new Error(data.message || '删除失败');
+                        }
+                    } catch (err) {
+                        showError('删除失败：' + err.message);
+                        btn.disabled = false;
+                        btn.textContent = originalText;
+                    }
+                }
+            });
+        }
+
+        /**
+         * 从列表中移除指定 ID 的题目项
+         * 若列表为空则显示空状态
+         * @param {number} id - 题目 ID
+         */
+        function removeProblemItem(id) {
+            const li = document.querySelector('.problem-item[data-id="' + id + '"]');
+            if (li) {
+                li.remove();
+            }
+
+            // 检查列表是否为空
+            const remaining = document.querySelectorAll('.problem-item');
+            if (remaining.length === 0) {
+                const container = document.getElementById('problemListContainer');
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">📭</div>
+                        <div>暂无题目</div>
+                    </div>`;
+            }
+        }
+
+        // ===== 答案显示状态 =====
+        let answersVisible = false;
+
+        /**
+         * 切换显示/隐藏所有答案
+         */
+        function toggleAnswers() {
+            answersVisible = !answersVisible;
+            const btn = document.getElementById('toggleAnswerBtn');
+            const answers = document.querySelectorAll('.problem-answer');
+            
+            answers.forEach(function(el) {
+                el.style.display = answersVisible ? 'block' : 'none';
+            });
+            
+            btn.textContent = answersVisible ? '隐藏答案' : '显示答案';
+            
+            // 如果显示答案，重新渲染 MathJax
+            if (answersVisible && window.MathJax) {
+                const container = document.getElementById('problemListContainer');
+                MathJax.typesetPromise([container]);
+            }
+        }
+
+        /**
+         * 编辑答案弹窗
+         * @param {number} problemId - 题目 ID
+         */
+        async function editAnswer(problemId) {
+            // 从按钮的 data 属性获取当前答案
+            var btn = document.getElementById('editAnswerBtn-' + problemId);
+            var currentAnswer = btn ? (btn.dataset.answer || '') : '';
+            
+            // 创建弹窗
+            var overlay = document.createElement('div');
+            overlay.className = 'tag-edit-overlay';
+            var dialog = document.createElement('div');
+            dialog.className = 'tag-edit-dialog';
+            
+            // 使用 DOM 方法创建 textarea，避免 HTML 转义问题
+            var textarea = document.createElement('textarea');
+            textarea.id = 'answerTextInput';
+            textarea.placeholder = '请输入答案…';
+            textarea.style.cssText = 'width:100%;min-height:120px;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:14px;resize:vertical;';
+            textarea.value = currentAnswer;
+            
+            dialog.innerHTML = '<h3>录入答案</h3><div class="answer-edit-content"></div>' +
+                '<div class="tag-edit-actions">' +
+                '<button class="btn btn-secondary" id="answerCancel">取消</button>' +
+                '<button class="btn btn-primary" id="answerSave">保存</button></div>';
+            dialog.querySelector('.answer-edit-content').appendChild(textarea);
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            // 取消
+            document.getElementById('answerCancel').onclick = function() { document.body.removeChild(overlay); };
+            overlay.onclick = function(e) { if (e.target === overlay) document.body.removeChild(overlay); };
+
+            // 保存
+            document.getElementById('answerSave').onclick = async function() {
+                var answer = textarea.value;
+                
+                try {
+                    var r = await authFetch('/api/problems/' + problemId + '/answer', {
+                        method: 'PUT',
+                        headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ answer: answer })
+                    });
+                    var d = await r.json();
+                    if (d.success) {
+                        document.body.removeChild(overlay);
+                        // 更新页面上的答案显示
+                        var answerEl = document.getElementById('answer-' + problemId);
+                        if (answerEl) {
+                            if (answer) {
+                                answerEl.innerHTML = '<span class="answer-label">答案：</span>' + answer;
+                                answerEl.classList.remove('problem-answer-empty');
+                            } else {
+                                answerEl.innerHTML = '<span class="answer-label">答案：</span><span class="answer-empty-text">暂无答案</span>';
+                                answerEl.classList.add('problem-answer-empty');
+                            }
+                        }
+                        // 更新按钮的 data 属性
+                        if (btn) {
+                            btn.dataset.answer = answer;
+                        }
+                        showSuccess('答案保存成功');
+                        // 重新渲染 MathJax
+                        if (window.MathJax && answerEl) {
+                            MathJax.typesetPromise([answerEl]);
+                        }
+                    } else {
+                        showError(d.message || '保存答案失败');
+                    }
+                } catch (e) {
+                    showError('保存答案失败：' + e.message);
+                }
+            };
+        }
+
+        /**
+         * 导出当前题目列表为 PDF
+         * 通过浏览器打印功能实现，用户在打印对话框中选择"另存为PDF"
+         */
+        function exportPDF() {
+            const items = document.querySelectorAll('.problem-item');
+            if (items.length === 0) {
+                showError('当前没有题目可导出');
+                return;
+            }
+
+            // 等待 MathJax 渲染完成后再打印
+            const doPrint = function () {
+                window.print();
+            };
+
+            if (window.MathJax && MathJax.typesetPromise) {
+                const container = document.getElementById('problemListContainer');
+                MathJax.typesetPromise([container]).then(doPrint);
+            } else {
+                doPrint();
+            }
+        }
+
+        // ===== 消息提示辅助函数 =====
+
+        function showError(msg) {
+            const el = document.getElementById('errorMsg');
+            el.textContent = msg;
+            el.classList.add('show');
+            document.getElementById('successMsg').classList.remove('show');
+        }
+
+        function showSuccess(msg) {
+            const el = document.getElementById('successMsg');
+            el.textContent = msg;
+            el.classList.add('show');
+            document.getElementById('errorMsg').classList.remove('show');
+            // 3 秒后自动隐藏成功消息
+            setTimeout(function () {
+                el.classList.remove('show');
+            }, 3000);
+        }
+
+        function hideMessages() {
+            document.getElementById('errorMsg').classList.remove('show');
+            document.getElementById('successMsg').classList.remove('show');
+        }
+
+        // ===== 编辑题目标签 =====
+        async function editProblemTags(problemId) {
+            // 获取当前题目的标签
+            var currentTags = [];
+            try {
+                var resp = await authFetch('/api/problems/' + problemId + '/tags');
+                var data = await resp.json();
+                if (data.success && data.data) currentTags = data.data;
+            } catch (err) { /* 忽略 */ }
+
+            var selectedIds = new Set(currentTags.map(function(t) { return t.id; }));
+
+            // 创建弹窗
+            var overlay = document.createElement('div');
+            overlay.className = 'tag-edit-overlay';
+            var dialog = document.createElement('div');
+            dialog.className = 'tag-edit-dialog';
+            dialog.innerHTML = '<h3>编辑知识点标签</h3><div class="tag-list" id="editTagList"></div>' +
+                '<div class="tag-new"><input type="text" id="editNewTagInput" placeholder="新建标签…" maxlength="100" aria-label="新建标签名称">' +
+                '<button class="btn btn-secondary btn-sm" id="editNewTagBtn">添加</button></div>' +
+                '<div class="tag-edit-actions">' +
+                '<button class="btn btn-secondary" id="editTagCancel">取消</button>' +
+                '<button class="btn btn-primary" id="editTagSave">保存</button></div>';
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            // 渲染标签按钮
+            function renderEditTags() {
+                var list = document.getElementById('editTagList');
+                list.innerHTML = '';
+                allTags.forEach(function(tag) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'tag-btn' + (selectedIds.has(tag.id) ? ' selected' : '');
+                    btn.textContent = tag.name;
+                    btn.onclick = function() {
+                        if (selectedIds.has(tag.id)) { selectedIds.delete(tag.id); btn.classList.remove('selected'); }
+                        else { selectedIds.add(tag.id); btn.classList.add('selected'); }
+                    };
+                    list.appendChild(btn);
+                });
+            }
+            renderEditTags();
+
+            // 新建标签
+            document.getElementById('editNewTagBtn').onclick = async function() {
+                var input = document.getElementById('editNewTagInput');
+                var name = input.value.trim();
+                if (!name) return;
+                try {
+                    var r = await authFetch('/api/tags', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name:name}) });
+                    var d = await r.json();
+                    if (d.success && d.data) {
+                        allTags.push(d.data);
+                        selectedIds.add(d.data.id);
+                        // 更新筛选下拉
+                        var opt = document.createElement('option');
+                        opt.value = d.data.id;
+                        opt.textContent = d.data.name;
+                        document.getElementById('tagFilter').appendChild(opt);
+                        renderEditTags();
+                        input.value = '';
+                    } else { showError(d.message || '创建标签失败'); }
+                } catch (e) { showError('创建标签失败'); }
+            };
+
+            // 取消
+            document.getElementById('editTagCancel').onclick = function() { document.body.removeChild(overlay); };
+            overlay.onclick = function(e) { if (e.target === overlay) document.body.removeChild(overlay); };
+
+            // 保存
+            document.getElementById('editTagSave').onclick = async function() {
+                try {
+                    var r = await authFetch('/api/problems/' + problemId + '/tags', {
+                        method: 'PUT',
+                        headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ tag_ids: Array.from(selectedIds) })
+                    });
+                    var d = await r.json();
+                    if (d.success) {
+                        document.body.removeChild(overlay);
+                        // 刷新该题目的标签显示
+                        var li = document.querySelector('.problem-item[data-id="' + problemId + '"]');
+                        if (li) {
+                            var meta = li.querySelector('.problem-meta');
+                            // 移除旧标签徽章
+                            meta.querySelectorAll('.tag-badge').forEach(function(b) { b.remove(); });
+                            // 添加新标签徽章
+                            allTags.forEach(function(tag) {
+                                if (selectedIds.has(tag.id)) {
+                                    var badge = document.createElement('span');
+                                    badge.className = 'tag-badge';
+                                    badge.textContent = tag.name;
+                                    badge.onclick = function() { filterByTag(tag.id); };
+                                    meta.appendChild(badge);
+                                }
+                            });
+                        }
+                        showSuccess('标签更新成功');
+                        loadWeakStats();
+                    } else {
+                        showError(d.message || '更新标签失败');
+                    }
+                } catch (e) {
+                    showError('更新标签失败');
+                }
+            };
+        }
+    </script>
+</body>
+</html>

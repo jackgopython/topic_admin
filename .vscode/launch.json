@@ -1,0 +1,19 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Go 主服务调试（需要安装 Go 扩展）
+      "name": "调试 Go 主服务",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/main.go",
+      // JWT_SECRET 等敏感变量放在 .env（已被 .gitignore 忽略），避免密钥进入版本库
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "SERVER_PORT": "8181"
+      },
+      "args": []
+    }
+  ]
+}

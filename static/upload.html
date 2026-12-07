@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>上传题目</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="auth.js"></script>
+    <!-- MathJax 3 配置：支持 TeX 输入，SVG 输出 -->
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
+            svg: { fontCache: 'global' }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- 导航栏 -->
+        <nav class="nav" role="navigation" aria-label="主导航">
+            <div class="nav-links">
+                <a href="upload.html">上传题目</a>
+                <a href="list.html">题目列表</a>
+                <a href="profile.html">个人中心</a>
+            </div>
+            <div class="nav-user" id="navUser"></div>
+        </nav>
+
+        <h1>上传题目</h1>
+
+        <!-- 输入方式切换标签 -->
+        <div class="tab-bar">
+            <button class="tab active" id="tabImage" onclick="switchTab('image')">图片裁剪</button>
+            <button class="tab" id="tabManual" onclick="switchTab('manual')">手动输入</button>
+            <button class="tab" id="tabBatch" onclick="switchTab('batch')">批量导入</button>
+        </div>
+
+        <!-- ===== 图片裁剪模式（纯前端处理，生成可嵌入题目 HTML 的 img 代码） ===== -->
+        <div id="imageMode">
+            <!-- 拖拽上传区域 -->
+            <div class="upload-area" id="uploadArea" role="button" tabindex="0" aria-label="点击或拖拽上传图片">
+                <div class="upload-icon" aria-hidden="true">📷</div>
+                <div class="upload-text">拖拽图片到此处，或点击选择图片</div>
+                <div class="upload-hint">支持 JPG、PNG 格式，最大 10MB</div>
+            </div>
+
+            <!-- 隐藏的文件输入框 -->
+            <input type="file" id="fileInput" accept=".jpg,.jpeg,.png">
+
+            <!-- 图片预览区域 -->
+            <div class="preview-section" id="previewSection" style="display:none;">
+                <h2>图片预览</h2>
+                <div class="preview-container">
+                    <img id="previewImg" src="" alt="预览图片" style="display:none;">
+                    <!-- 裁剪画布：选择裁剪区域 -->
+                    <canvas id="cropCanvas"></canvas>
+                    <div class="preview-label" id="previewLabel"></div>
+                </div>
+
+                <!-- 图片编辑工具栏 -->
+                <div class="image-toolbar">
+                    <button class="tool-btn" onclick="rotateImage(-90)" title="向左旋转90°">↺ 左转</button>
+                    <button class="tool-btn" onclick="rotateImage(90)" title="向右旋转90°">↻ 右转</button>
+                    <button class="tool-btn" onclick="flipImage('h')" title="水平翻转">⇄ 水平翻转</button>
+                    <button class="tool-btn" onclick="flipImage('v')" title="垂直翻转">⇅ 垂直翻转</button>
+                    <span class="toolbar-sep"></span>
+                    <button class="tool-btn tool-btn-crop" id="cropToggleBtn" onclick="toggleCropMode()" title="裁剪模式">✂ 裁剪</button>
+                    <button class="tool-btn tool-btn-confirm" id="cropConfirmBtn" onclick="applyCrop()" style="display:none;">✔ 确认裁剪</button>
+                    <button class="tool-btn tool-btn-cancel" id="cropCancelBtn" onclick="cancelCrop()" style="display:none;">✖ 取消裁剪</button>
+                    <button class="tool-btn tool-btn-copy" id="cropCopyBtn" onclick="copyCroppedImage()" style="display:none;" title="复制裁剪后的图片（HTML格式）到剪贴板">📋 复制图片</button>
+                    <span class="toolbar-sep"></span>
+                    <button class="tool-btn tool-btn-reset" onclick="resetImage()">↩ 重置</button>
+                </div>
+
+                <!-- 裁剪结果预览区 -->
+                <div id="cropResultSection" style="display:none;">
+                    <h3 style="margin:12px 0 6px;">裁剪结果</h3>
+                    <div class="crop-result-preview">
+                        <img id="cropResultImg" src="" alt="裁剪结果">
+                    </div>
+                    <div class="crop-code-section">
+                        <label for="cropImgCode">img 标签代码（可复制粘贴到 div 中）</label>
+                        <textarea id="cropImgCode" class="crop-code-textarea" rows="3" readonly></textarea>
+                        <button class="btn btn-secondary btn-sm" onclick="copyCropCode()">📋 复制代码</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== 手动输入模式 ===== -->
+        <div id="manualMode" style="display:none;">
+            <div class="form-group">
+                <label for="manualGradeSelect">年级</label>
+                <select id="manualGradeSelect">
+                    <option value="1">一年级</option>
+                    <option value="2">二年级</option>
+                    <option value="3">三年级</option>
+                    <option value="4">四年级</option>
+                    <option value="5">五年级</option>
+                    <option value="6">六年级</option>
+                    <option value="7">七年级</option>
+                    <option value="8">八年级</option>
+                    <option value="9">九年级</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="manualHtml">数学题 HTML 内容</label>
+                <textarea id="manualHtml" class="html-textarea" rows="8"
+                    placeholder="在此输入数学题的 HTML 内容，支持 LaTeX 公式（用 \(...\) 或 $$...$$ 包裹）"></textarea>
+            </div>
+
+            <div class="form-group">
+                <button class="btn btn-secondary" onclick="previewManualHtml()">预览</button>
+            </div>
+
+            <!-- 知识点标签选择（手动输入模式） -->
+            <div class="tag-selector" id="tagSelectorManual">
+                <label>知识点标签：</label>
+                <div class="tag-list" id="tagListManual"></div>
+                <div class="tag-new">
+                    <input type="text" id="newTagInputManual" placeholder="新建标签…" maxlength="100" aria-label="新建标签名称">
+                    <button class="btn btn-secondary btn-sm" onclick="createNewTag('Manual')">添加</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <button class="btn btn-primary" id="manualSubmitBtn" onclick="submitManualHtml()">确认入库</button>
+            </div>
+
+            <!-- 手动输入预览区域 -->
+            <div id="manualPreviewSection" style="display:none;">
+                <h2>预览效果</h2>
+                <div class="result-preview" id="manualPreviewContent"></div>
+            </div>
+        </div>
+
+        <!-- ===== 批量导入模式 ===== -->
+        <div id="batchMode" style="display:none;">
+            <div class="form-group">
+                <label for="batchGradeSelect">年级</label>
+                <select id="batchGradeSelect">
+                    <option value="1">一年级</option>
+                    <option value="2">二年级</option>
+                    <option value="3">三年级</option>
+                    <option value="4">四年级</option>
+                    <option value="5">五年级</option>
+                    <option value="6">六年级</option>
+                    <option value="7">七年级</option>
+                    <option value="8">八年级</option>
+                    <option value="9">九年级</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="batchDelimiter">题目分隔符</label>
+                <input type="text" id="batchDelimiter" placeholder="如 --- 或 <!-- 第1题 -->" value="---" style="max-width:300px;">
+                <div class="upload-hint" style="margin-top:4px;">支持纯文本分隔符（如 ---）或 HTML 注释（如 &lt;!-- 第1题 --&gt;），仅在标签外部匹配</div>
+            </div>
+
+            <div class="form-group">
+                <label for="batchHtml">题目 HTML 内容</label>
+                <textarea id="batchHtml" class="html-textarea" rows="12"
+                    placeholder="粘贴包含多道题目的 HTML 内容，题目之间用分隔符隔开"></textarea>
+            </div>
+
+            <!-- 知识点标签选择（批量导入模式） -->
+            <div class="tag-selector" id="tagSelectorBatch">
+                <label>知识点标签：</label>
+                <div class="tag-list" id="tagListBatch"></div>
+                <div class="tag-new">
+                    <input type="text" id="newTagInputBatch" placeholder="新建标签…" maxlength="100" aria-label="新建标签名称">
+                    <button class="btn btn-secondary btn-sm" onclick="createNewTag('Batch')">添加</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <button class="btn btn-secondary" id="batchPreviewBtn" onclick="previewBatchImport()">预览拆分结果</button>
+            </div>
+
+            <!-- 拆分结果预览区域 -->
+            <div id="batchPreviewSection" style="display:none;">
+                <h2>拆分结果预览</h2>
+                <div id="batchSplitErrors" style="display:none;" class="message message-error"></div>
+                <div id="batchPreviewContent"></div>
+                <div class="confirm-actions" style="margin-top:16px;">
+                    <button class="btn btn-primary" id="batchConfirmBtn" onclick="confirmBatchImport()">确认入库</button>
+                    <button class="btn btn-secondary" onclick="cancelBatchPreview()">取消</button>
+                </div>
+            </div>
+
+            <!-- 导入结果区域 -->
+            <div id="batchResultSection" style="display:none;">
+                <h2>导入结果</h2>
+                <div id="batchResultContent"></div>
+            </div>
+        </div>
+
+        <!-- 消息提示区域 -->
+        <div class="message message-error" id="errorMsg" aria-live="polite"></div>
+        <div class="message message-success" id="successMsg" aria-live="polite"></div>
+    </div>
+
+    <script>
+        // 认证守卫：未登录时重定向到登录页
+        requireAuth();
+        // 渲染导航栏用户状态
+        renderNav();
+
+        // 最大文件大小：10MB
+        const MAX_FILE_SIZE = 10 * 1024 * 1024;
+        const ALLOWED_TYPES = ['image/jpeg', 'image/png'];
+
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const previewSection = document.getElementById('previewSection');
+        const previewImg = document.getElementById('previewImg');
+        const previewLabel = document.getElementById('previewLabel');
+        const errorMsg = document.getElementById('errorMsg');
+        const successMsg = document.getElementById('successMsg');
+
+        // ===== 图片编辑状态 =====
+        let editState = {
+            originalDataUrl: null,  // 原始图片 DataURL
+            currentDataUrl: null,   // 当前编辑后的 DataURL
+            rotation: 0,            // 累计旋转角度
+            flipH: false,           // 水平翻转
+            flipV: false,           // 垂直翻转
+            cropMode: false,        // 是否处于裁剪模式
+            cropStart: null,        // 裁剪起点 {x, y}
+            cropRect: null,         // 裁剪矩形 {x, y, w, h}（画布坐标）
+            isDragging: false,
+        };
+
+        // ===== 将当前编辑状态渲染到 canvas =====
+        function renderToCanvas(dataUrl, callback) {
+            const img = new Image();
+            img.onload = function () {
+                const canvas = document.getElementById('cropCanvas');
+                const rad = editState.rotation * Math.PI / 180;
+                const sin = Math.abs(Math.sin(rad));
+                const cos = Math.abs(Math.cos(rad));
+                const w = img.width * cos + img.height * sin;
+                const h = img.width * sin + img.height * cos;
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, w, h);
+                ctx.save();
+                ctx.translate(w / 2, h / 2);
+                ctx.rotate(rad);
+                ctx.scale(editState.flipH ? -1 : 1, editState.flipV ? -1 : 1);
+                ctx.drawImage(img, -img.width / 2, -img.height / 2);
+                ctx.restore();
+                editState.currentDataUrl = canvas.toDataURL('image/png');
+                if (callback) callback();
+            };
+            img.src = dataUrl;
+        }
+
+        // ===== 旋转图片 =====
+        function rotateImage(deg) {
+            editState.rotation = (editState.rotation + deg + 360) % 360;
+            renderToCanvas(editState.originalDataUrl, drawCropOverlay);
+        }
+
+        // ===== 翻转图片 =====
+        function flipImage(dir) {
+            if (dir === 'h') editState.flipH = !editState.flipH;
+            else editState.flipV = !editState.flipV;
+            renderToCanvas(editState.originalDataUrl, drawCropOverlay);
+        }
+
+        // ===== 重置图片 =====
+        function resetImage() {
+            editState.rotation = 0;
+            editState.flipH = false;
+            editState.flipV = false;
+            editState.croppedBlob = null;
+            editState.croppedDataUrl = null;
+            cancelCrop();
+            document.getElementById('cropResultSection').style.display = 'none';
+            renderToCanvas(editState.originalDataUrl);
+        }
+
+        // ===== 裁剪模式切换 =====
+        function toggleCropMode() {
+            editState.cropMode = !editState.cropMode;
+            editState.cropRect = null;
+            editState.cropStart = null;
+            const btn = document.getElementById('cropToggleBtn');
+            const confirmBtn = document.getElementById('cropConfirmBtn');
+            const cancelBtn = document.getElementById('cropCancelBtn');
+            if (editState.cropMode) {
+                btn.style.display = 'none';
+                confirmBtn.style.display = '';
+                cancelBtn.style.display = '';
+                document.getElementById('cropCanvas').style.cursor = 'crosshair';
+            } else {
+                btn.style.display = '';
+                confirmBtn.style.display = 'none';
+                cancelBtn.style.display = 'none';
+                document.getElementById('cropCanvas').style.cursor = '';
+            }
+            drawCropOverlay();
+        }
+
+        function cancelCrop() {
+            editState.cropMode = false;
+            editState.cropRect = null;
+            editState.cropStart = null;
+            editState.isDragging = false;
+            document.getElementById('cropToggleBtn').style.display = '';
+            document.getElementById('cropConfirmBtn').style.display = 'none';
+            document.getElementById('cropCancelBtn').style.display = 'none';
+            document.getElementById('cropCopyBtn').style.display = 'none';
+            document.getElementById('cropCanvas').style.cursor = '';
+            drawCropOverlay();
+        }
+
+        // ===== 在 canvas 上绘制裁剪遮罩 =====
+        function drawCropOverlay() {
+            const canvas = document.getElementById('cropCanvas');
+            const ctx = canvas.getContext('2d');
+            // 先重绘当前图片
+            const img = new Image();
+            img.onload = function () {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0);
+                if (editState.cropMode && editState.cropRect) {
+                    const r = editState.cropRect;
+                    // 半透明遮罩
+                    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    // 清除选区（显示原图）
+                    ctx.clearRect(r.x, r.y, r.w, r.h);
+                    ctx.drawImage(img, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+                    // 选区边框
+                    ctx.strokeStyle = '#4a90e2';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([6, 3]);
+                    ctx.strokeRect(r.x, r.y, r.w, r.h);
+                    ctx.setLineDash([]);
+                }
+            };
+            img.src = editState.currentDataUrl;
+        }
+
+        // ===== 获取 canvas 内鼠标坐标（适配缩放） =====
+        function getCanvasPos(e) {
+            const canvas = document.getElementById('cropCanvas');
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY
+            };
+        }
+
+        // ===== 绑定 canvas 裁剪鼠标/触摸事件 =====
+        function bindCropEvents() {
+            const canvas = document.getElementById('cropCanvas');
+
+            function onStart(e) {
+                if (!editState.cropMode) return;
+                e.preventDefault();
+                const pos = getCanvasPos(e);
+                editState.cropStart = pos;
+                editState.cropRect = { x: pos.x, y: pos.y, w: 0, h: 0 };
+                editState.isDragging = true;
+            }
+
+            function onMove(e) {
+                if (!editState.cropMode || !editState.isDragging) return;
+                e.preventDefault();
+                const pos = getCanvasPos(e);
+                const sx = editState.cropStart.x;
+                const sy = editState.cropStart.y;
+                editState.cropRect = {
+                    x: Math.min(sx, pos.x),
+                    y: Math.min(sy, pos.y),
+                    w: Math.abs(pos.x - sx),
+                    h: Math.abs(pos.y - sy)
+                };
+                drawCropOverlay();
+            }
+
+            function onEnd(e) {
+                if (!editState.cropMode) return;
+                editState.isDragging = false;
+            }
+
+            canvas.addEventListener('mousedown', onStart);
+            canvas.addEventListener('mousemove', onMove);
+            canvas.addEventListener('mouseup', onEnd);
+            canvas.addEventListener('touchstart', onStart, { passive: false });
+            canvas.addEventListener('touchmove', onMove, { passive: false });
+            canvas.addEventListener('touchend', onEnd);
+        }
+
+        // ===== 应用裁剪 =====
+        function applyCrop() {
+            const r = editState.cropRect;
+            if (!r || r.w < 5 || r.h < 5) {
+                showError('请先在图片上拖拽选择裁剪区域');
+                return;
+            }
+            const canvas = document.getElementById('cropCanvas');
+            const tmpCanvas = document.createElement('canvas');
+            tmpCanvas.width = r.w;
+            tmpCanvas.height = r.h;
+            const ctx = tmpCanvas.getContext('2d');
+            const img = new Image();
+            img.onload = function () {
+                ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+                editState.originalDataUrl = tmpCanvas.toDataURL('image/png');
+                editState.rotation = 0;
+                editState.flipH = false;
+                editState.flipV = false;
+                cancelCrop();
+                renderToCanvas(editState.originalDataUrl);
+                // 将裁剪后的 canvas 内容转为 Blob 并显示裁剪结果
+                var croppedDataUrl = tmpCanvas.toDataURL('image/png');
+                tmpCanvas.toBlob(function (blob) {
+                    editState.croppedBlob = blob;
+                    editState.croppedDataUrl = croppedDataUrl;
+                    // 显示复制按钮
+                    document.getElementById('cropCopyBtn').style.display = '';
+                    // 显示裁剪结果预览区
+                    document.getElementById('cropResultImg').src = croppedDataUrl;
+                    document.getElementById('cropImgCode').value = '<img src="' + croppedDataUrl + '" alt="裁剪图片" style="max-width:100%;height:auto;display:block;">';
+                    document.getElementById('cropResultSection').style.display = '';
+                }, 'image/png');
+            };
+            img.src = editState.currentDataUrl;
+        }
+
+        // ===== 复制裁剪后的图片到剪贴板（HTML 格式，可粘贴到 div 中） =====
+        async function copyCroppedImage() {
+            var dataUrl = editState.croppedDataUrl;
+            var blob = editState.croppedBlob;
+            if (!dataUrl || !blob) { showError('没有可复制的裁剪图片'); return; }
+            try {
+                var imgHtml = '<img src="' + dataUrl + '" alt="裁剪图片" style="max-width:100%;height:auto;display:block;">';
+                // 同时写入 HTML 和 PNG 两种格式，兼容不同粘贴目标
+                var htmlBlob = new Blob([imgHtml], { type: 'text/html' });
+                await navigator.clipboard.write([
+                    new ClipboardItem({
+                        'text/html': htmlBlob,
+                        'image/png': blob
+                    })
+                ]);
+                var btn = document.getElementById('cropCopyBtn');
+                var orig = btn.textContent;
+                btn.textContent = '✅ 已复制';
+                setTimeout(function () { btn.textContent = orig; }, 1500);
+            } catch (err) {
+                // 降级：仅复制 img 标签代码为纯文本
+                try {
+                    await navigator.clipboard.writeText('<img src="' + dataUrl + '" alt="裁剪图片" style="max-width:100%;height:auto;display:block;">');
+                    var btn = document.getElementById('cropCopyBtn');
+                    btn.textContent = '✅ 已复制(代码)';
+                    setTimeout(function () { btn.textContent = '📋 复制图片'; }, 1500);
+                } catch (e2) {
+                    showError('复制失败，请手动复制下方代码');
+                }
+            }
+        }
+
+        // ===== 复制 img 标签代码 =====
+        function copyCropCode() {
+            var code = document.getElementById('cropImgCode').value;
+            navigator.clipboard.writeText(code).then(function () {
+                showSuccess('代码已复制到剪贴板');
+            }).catch(function () {
+                // 降级：选中文本
+                document.getElementById('cropImgCode').select();
+                showError('请按 Ctrl+C 手动复制');
+            });
+        }
+
+        // ===== 标签切换 =====
+        function switchTab(mode) {
+            document.getElementById('tabImage').classList.toggle('active', mode === 'image');
+            document.getElementById('tabManual').classList.toggle('active', mode === 'manual');
+            document.getElementById('tabBatch').classList.toggle('active', mode === 'batch');
+            document.getElementById('imageMode').style.display = mode === 'image' ? '' : 'none';
+            document.getElementById('manualMode').style.display = mode === 'manual' ? '' : 'none';
+            document.getElementById('batchMode').style.display = mode === 'batch' ? '' : 'none';
+            hideMessages();
+        }
+
+        // ===== 拖拽事件处理 =====
+        uploadArea.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            uploadArea.classList.add('drag-over');
+        });
+        uploadArea.addEventListener('dragleave', function (e) {
+            e.preventDefault();
+            uploadArea.classList.remove('drag-over');
+        });
+        uploadArea.addEventListener('drop', function (e) {
+            e.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+        uploadArea.addEventListener('click', function () { fileInput.click(); });
+        uploadArea.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInput.click();
+            }
+        });
+        fileInput.addEventListener('change', function () {
+            if (fileInput.files && fileInput.files.length > 0) handleFile(fileInput.files[0]);
+        });
+
+        // ===== 文件处理与校验 =====
+        function handleFile(file) {
+            hideMessages();
+            if (!ALLOWED_TYPES.includes(file.type)) {
+                showError('仅支持 JPG/PNG 格式图片，请重新选择');
+                return;
+            }
+            if (file.size > MAX_FILE_SIZE) {
+                showError('文件过大，最大支持 10MB，请重新选择');
+                return;
+            }
+            showPreview(file);
+        }
+
+        function showPreview(file) {
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                // 初始化编辑状态
+                editState.originalDataUrl = e.target.result;
+                editState.currentDataUrl = e.target.result;
+                editState.rotation = 0;
+                editState.flipH = false;
+                editState.flipV = false;
+                editState.cropMode = false;
+                editState.cropRect = null;
+                // 重置裁剪按钮状态
+                document.getElementById('cropToggleBtn').style.display = '';
+                document.getElementById('cropConfirmBtn').style.display = 'none';
+                document.getElementById('cropCancelBtn').style.display = 'none';
+                document.getElementById('cropCanvas').style.cursor = '';
+
+                renderToCanvas(e.target.result);
+                previewLabel.textContent = file.name + '（' + formatFileSize(file.size) + '）';
+                previewSection.style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
+        // ===== 手动输入模式 =====
+        function previewManualHtml() {
+            var html = document.getElementById('manualHtml').value.trim();
+            if (!html) { showError('请输入 HTML 内容'); return; }
+            hideMessages();
+            var previewEl = document.getElementById('manualPreviewContent');
+            previewEl.innerHTML = html;
+            document.getElementById('manualPreviewSection').style.display = 'block';
+            // 使用 MathJax 3 API 渲染数学公式
+            if (window.MathJax && MathJax.typesetPromise) {
+                MathJax.typesetClear([previewEl]);
+                MathJax.typesetPromise([previewEl]);
+            }
+        }
+
+        async function submitManualHtml() {
+            var html = document.getElementById('manualHtml').value.trim();
+            if (!html) { showError('请输入 HTML 内容'); return; }
+            hideMessages();
+            var btn = document.getElementById('manualSubmitBtn');
+            btn.disabled = true;
+            btn.textContent = '入库中…';
+
+            try {
+                var response = await authFetch('/api/confirm', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        html: html,
+                        several: parseInt(document.getElementById('manualGradeSelect').value, 10),
+                        tag_ids: getSelectedTagIDs('Manual')
+                    })
+                });
+                var data = await response.json();
+                if (data.success) {
+                    showSuccess(data.message || '题目已入库');
+                    document.getElementById('manualHtml').value = '';
+                    document.getElementById('manualPreviewSection').style.display = 'none';
+                    selectedTagIDs.Manual.clear();
+                    renderTagList('Manual');
+                } else {
+                    showError(data.message || '入库失败');
+                }
+            } catch (err) {
+                showError('网络错误，请检查连接后重试');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '确认入库';
+            }
+        }
+
+        // ===== 消息提示 =====
+        function showError(msg) {
+            errorMsg.textContent = msg;
+            errorMsg.classList.add('show');
+            successMsg.classList.remove('show');
+        }
+        function showSuccess(msg) {
+            successMsg.textContent = msg;
+            successMsg.classList.add('show');
+            errorMsg.classList.remove('show');
+        }
+        function hideMessages() {
+            errorMsg.classList.remove('show');
+            successMsg.classList.remove('show');
+        }
+
+        // ===== 知识点标签管理 =====
+        let availableTags = [];
+        let selectedTagIDs = { Manual: new Set(), Batch: new Set() };
+
+        // 加载可用标签列表
+        async function loadTags() {
+            try {
+                var response = await authFetch('/api/tags');
+                var data = await response.json();
+                if (data.success && data.data) {
+                    availableTags = data.data;
+                }
+            } catch (err) {
+                console.error('加载标签失败:', err);
+            }
+            renderTagList('Manual');
+            renderTagList('Batch');
+        }
+
+        // 渲染标签列表
+        function renderTagList(mode) {
+            var container = document.getElementById('tagList' + mode);
+            container.innerHTML = '';
+            availableTags.forEach(function(tag) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tag-btn' + (selectedTagIDs[mode].has(tag.id) ? ' selected' : '');
+                btn.textContent = tag.name;
+                btn.onclick = function() {
+                    if (selectedTagIDs[mode].has(tag.id)) {
+                        selectedTagIDs[mode].delete(tag.id);
+                        btn.classList.remove('selected');
+                    } else {
+                        selectedTagIDs[mode].add(tag.id);
+                        btn.classList.add('selected');
+                    }
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // 创建新标签
+        async function createNewTag(mode) {
+            var input = document.getElementById('newTagInput' + mode);
+            var name = input.value.trim();
+            if (!name) return;
+            try {
+                var response = await authFetch('/api/tags', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: name })
+                });
+                var data = await response.json();
+                if (data.success && data.data) {
+                    availableTags.push(data.data);
+                    selectedTagIDs[mode].add(data.data.id);
+                    renderTagList('Manual');
+                    renderTagList('Batch');
+                    input.value = '';
+                } else {
+                    showError(data.message || '创建标签失败');
+                }
+            } catch (err) {
+                showError('创建标签失败');
+            }
+        }
+
+        // 获取当前选中的标签 ID 数组
+        function getSelectedTagIDs(mode) {
+            return Array.from(selectedTagIDs[mode]);
+        }
+
+        // ===== 批量导入逻辑 =====
+        let batchParsedQuestions = [];
+
+        // 预览拆分结果：调用 /api/batch-import/preview
+        async function previewBatchImport() {
+            var html = document.getElementById('batchHtml').value.trim();
+            var delimiter = document.getElementById('batchDelimiter').value;
+            if (!html) { showError('请输入 HTML 内容'); return; }
+            if (!delimiter) { showError('请输入分隔符'); return; }
+            hideMessages();
+
+            var btn = document.getElementById('batchPreviewBtn');
+            btn.disabled = true;
+            btn.textContent = '拆分中…';
+
+            try {
+                var response = await authFetch('/api/batch-import/preview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        content: html,
+                        delimiter: delimiter,
+                        several: parseInt(document.getElementById('batchGradeSelect').value, 10),
+                        tag_ids: getSelectedTagIDs('Batch')
+                    })
+                });
+                var data = await response.json();
+
+                if (!data.success) {
+                    showError(data.message || '拆分失败');
+                    return;
+                }
+
+                batchParsedQuestions = data.data.questions || [];
+                renderBatchPreview(batchParsedQuestions, data.data.split_errors || []);
+
+                document.getElementById('batchPreviewSection').style.display = 'block';
+                document.getElementById('batchResultSection').style.display = 'none';
+
+                if (batchParsedQuestions.length > 0) {
+                    var previewEl = document.getElementById('batchPreviewContent');
+                    if (window.MathJax && MathJax.typesetPromise) {
+                        MathJax.typesetClear([previewEl]);
+                        MathJax.typesetPromise([previewEl]);
+                    }
+                }
+            } catch (err) {
+                showError('网络错误，请检查连接后重试');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '预览拆分结果';
+            }
+        }
+
+        // 渲染拆分预览：每道题显示为卡片，可勾选跳过
+        function renderBatchPreview(questions, splitErrors) {
+            var container = document.getElementById('batchPreviewContent');
+            container.innerHTML = '';
+
+            if (splitErrors.length > 0) {
+                var errDiv = document.getElementById('batchSplitErrors');
+                errDiv.innerHTML = splitErrors.map(function(e) { return '⚠ ' + escapeHTML(e); }).join('<br>');
+                errDiv.style.display = 'block';
+            } else {
+                document.getElementById('batchSplitErrors').style.display = 'none';
+            }
+
+            questions.forEach(function(q) {
+                var card = document.createElement('div');
+                card.className = 'batch-question-card';
+                card.setAttribute('data-index', q.index);
+
+                var header = document.createElement('div');
+                header.className = 'batch-question-header';
+
+                var label = document.createElement('label');
+                label.className = 'batch-skip-label';
+                var checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'batch-skip-checkbox';
+                checkbox.setAttribute('data-index', q.index);
+                checkbox.title = '勾选则跳过此题，不导入';
+                label.appendChild(checkbox);
+                label.appendChild(document.createTextNode(' 跳过'));
+
+                var title = document.createElement('strong');
+                title.textContent = '第 ' + q.index + ' 题';
+
+                header.appendChild(title);
+                header.appendChild(label);
+
+                var content = document.createElement('div');
+                content.className = 'batch-question-content result-preview';
+                content.innerHTML = q.exercise_problems;
+
+                card.appendChild(header);
+                card.appendChild(content);
+
+                if (q.answer) {
+                    var answerDiv = document.createElement('div');
+                    answerDiv.className = 'batch-question-answer';
+                    answerDiv.innerHTML = '<strong>答案：</strong>' + q.answer;
+                    card.appendChild(answerDiv);
+                }
+
+                container.appendChild(card);
+            });
+        }
+
+        // 取消预览
+        function cancelBatchPreview() {
+            document.getElementById('batchPreviewSection').style.display = 'none';
+            batchParsedQuestions = [];
+        }
+
+        // 确认入库：调用 /api/batch-import/confirm
+        async function confirmBatchImport() {
+            if (batchParsedQuestions.length === 0) {
+                showError('没有可导入的题目');
+                return;
+            }
+
+            var questions = batchParsedQuestions.map(function(q) {
+                var skipCheckbox = document.querySelector('.batch-skip-checkbox[data-index="' + q.index + '"]');
+                var skip = skipCheckbox ? skipCheckbox.checked : false;
+                return {
+                    index: q.index,
+                    exercise_problems: q.exercise_problems,
+                    answer: q.answer,
+                    several: parseInt(document.getElementById('batchGradeSelect').value, 10),
+                    skip: skip
+                };
+            });
+
+            var btn = document.getElementById('batchConfirmBtn');
+            btn.disabled = true;
+            btn.textContent = '入库中…';
+
+            try {
+                var response = await authFetch('/api/batch-import/confirm', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        questions: questions,
+                        several: parseInt(document.getElementById('batchGradeSelect').value, 10),
+                        tag_ids: getSelectedTagIDs('Batch')
+                    })
+                });
+                var data = await response.json();
+
+                renderBatchResult(data.data);
+
+                document.getElementById('batchPreviewSection').style.display = 'none';
+                document.getElementById('batchResultSection').style.display = 'block';
+
+                if (data.success) {
+                    showSuccess(data.message);
+                } else {
+                    showError(data.message);
+                }
+            } catch (err) {
+                showError('网络错误，请检查连接后重试');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '确认入库';
+            }
+        }
+
+        // 渲染导入结果
+        function renderBatchResult(result) {
+            if (!result) return;
+            var container = document.getElementById('batchResultContent');
+            var html = '<div class="batch-result-summary">';
+            html += '<p>总计 <strong>' + result.total + '</strong> 题，';
+            html += '成功 <strong style="color:#2e7d32;">' + result.succeeded + '</strong> 题，';
+            html += '失败 <strong style="color:#c62828;">' + result.failed + '</strong> 题，';
+            html += '跳过 <strong>' + result.skipped + '</strong> 题</p>';
+            html += '</div>';
+
+            if (result.results && result.results.length > 0) {
+                html += '<div class="batch-result-list">';
+                result.results.forEach(function(r) {
+                    var statusClass = 'batch-result-skip';
+                    var statusText = '跳过';
+                    if (r.success) {
+                        statusClass = 'batch-result-success';
+                        statusText = '✓ 成功 (ID: ' + r.id + ')';
+                    } else if (!r.skip) {
+                        statusClass = 'batch-result-fail';
+                        statusText = '✗ 失败: ' + escapeHTML(r.error || '未知错误');
+                    }
+                    html += '<div class="batch-result-item ' + statusClass + '">';
+                    html += '第 ' + Number(r.index) + ' 题 — ' + statusText;
+                    // content 是后端去标签后的摘要，可能残留未闭合的 "<img ..." 片段，必须转义
+                    if (r.content) html += ' <span class="batch-result-content">(' + escapeHTML(r.content) + ')</span>';
+                    html += '</div>';
+                });
+                html += '</div>';
+            }
+
+            container.innerHTML = html;
+        }
+
+        // 页面加载后绑定裁剪事件并加载标签
+        bindCropEvents();
+        loadTags();
+    </script>
+</body>
+</html>

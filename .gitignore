@@ -1,0 +1,20 @@
+# Go
+topic_admin.exe
+__debug_bin*.exe
+__debug_bin.exe*
+
+# Node / Frontend test deps
+node_modules/
+
+# Environment
+.env
+.env.local
+
+# OS
+Thumbs.db
+.DS_Store
+
+# IDE (keep .vscode/ and .kiro/)
+.idea/
+*.swp
+*.swo

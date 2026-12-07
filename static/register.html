@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>注册 - 数学题目管理系统</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="auth.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- 导航栏 -->
+        <nav class="nav" role="navigation" aria-label="主导航">
+            <div class="nav-links">
+                <a href="upload.html">上传题目</a>
+                <a href="list.html">题目列表</a>
+                <a href="profile.html">个人中心</a>
+            </div>
+            <div class="nav-user" id="navUser"></div>
+        </nav>
+
+        <h1>注册</h1>
+
+        <div class="auth-card">
+            <form id="registerForm">
+                <div class="form-group">
+                    <label for="username">用户名</label>
+                    <input type="text" id="username" name="username"
+                           class="auth-input" autocomplete="username"
+                           placeholder="请输入用户名…" required>
+                    <div class="field-error" id="usernameError"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">邮箱</label>
+                    <input type="email" id="email" name="email"
+                           class="auth-input" autocomplete="email"
+                           placeholder="请输入邮箱…" required>
+                    <div class="field-error" id="emailError"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">密码</label>
+                    <input type="password" id="password" name="password"
+                           class="auth-input" autocomplete="new-password"
+                           placeholder="请输入密码…" required>
+                    <div class="field-error" id="passwordError"></div>
+                </div>
+
+                <!-- 错误消息容器 -->
+                <div class="message message-error" id="errorMsg" aria-live="polite"></div>
+                <!-- 成功消息容器 -->
+                <div class="message message-success" id="successMsg" aria-live="polite"></div>
+
+                <button type="submit" class="btn btn-primary" id="registerBtn" style="width:100%;">注册</button>
+            </form>
+
+            <p style="text-align:center; margin-top:16px; font-size:14px; color:var(--ink-muted);">
+                已有账号？<a href="login.html">立即登录</a>
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // 渲染导航栏
+        renderNav();
+
+        // 清除字段级错误：用户修改输入时自动清除对应错误
+        document.getElementById('username').addEventListener('input', function() {
+            document.getElementById('usernameError').textContent = '';
+        });
+        document.getElementById('email').addEventListener('input', function() {
+            document.getElementById('emailError').textContent = '';
+        });
+        document.getElementById('password').addEventListener('input', function() {
+            document.getElementById('passwordError').textContent = '';
+        });
+
+        // 注册表单提交逻辑
+        document.getElementById('registerForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            var errorMsg = document.getElementById('errorMsg');
+            var successMsg = document.getElementById('successMsg');
+            var registerBtn = document.getElementById('registerBtn');
+            var username = document.getElementById('username').value;
+            var email = document.getElementById('email').value;
+            var password = document.getElementById('password').value;
+
+            // 隐藏之前的消息
+            errorMsg.textContent = '';
+            errorMsg.classList.remove('show');
+            successMsg.textContent = '';
+            successMsg.classList.remove('show');
+
+            // 清除字段级错误
+            document.getElementById('usernameError').textContent = '';
+            document.getElementById('emailError').textContent = '';
+            document.getElementById('passwordError').textContent = '';
+
+            // 客户端验证
+            var hasError = false;
+
+            var usernameResult = validateUsername(username);
+            if (!usernameResult.valid) {
+                document.getElementById('usernameError').textContent = usernameResult.message;
+                hasError = true;
+            }
+
+            var emailResult = validateEmail(email);
+            if (!emailResult.valid) {
+                document.getElementById('emailError').textContent = emailResult.message;
+                hasError = true;
+            }
+
+            var passwordResult = validatePassword(password);
+            if (!passwordResult.valid) {
+                document.getElementById('passwordError').textContent = passwordResult.message;
+                hasError = true;
+            }
+
+            if (hasError) return;
+
+            // 禁用按钮并显示加载状态
+            registerBtn.disabled = true;
+            registerBtn.textContent = '注册中…';
+
+            try {
+                var response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: username, email: email, password: password })
+                });
+
+                var data = await response.json();
+
+                if (data.success) {
+                    // 注册成功：显示提示并 2 秒后跳转
+                    successMsg.textContent = '注册成功，即将跳转到登录页面…';
+                    successMsg.classList.add('show');
+                    setTimeout(function() {
+                        window.location.href = 'login.html';
+                    }, 2000);
+                } else {
+                    // 注册失败：显示错误信息
+                    errorMsg.textContent = data.message || '注册失败，请重试';
+                    errorMsg.classList.add('show');
+                }
+            } catch (err) {
+                errorMsg.textContent = '网络错误，请检查连接后重试';
+                errorMsg.classList.add('show');
+            } finally {
+                registerBtn.disabled = false;
+                registerBtn.textContent = '注册';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "启动 Go 主服务",
+      "type": "shell",
+      "command": "go run main.go",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "group": "services"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
